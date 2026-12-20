@@ -37,12 +37,14 @@ def test_repo_catalog_json_is_valid() -> None:
     entries = load_catalog(catalog_file)
     assert len(entries) >= 5
     slugs = {e.slug for e in entries}
+    assert "forward-deployed-copilot" in slugs
     assert "market-mlops-phase1" in slugs
     assert "skillforge-ai" in slugs
 
 
 def test_publish_next_dry_run_does_not_mutate_state(tmp_path: Path) -> None:
     catalog_file = Path(__file__).resolve().parents[1] / "posts" / "catalog.json"
+    expected_first = load_catalog(catalog_file)[0].slug
     state_file = tmp_path / "state.json"
     transport = StubPublishTransport()
     client = LinkedInClient(
@@ -57,7 +59,7 @@ def test_publish_next_dry_run_does_not_mutate_state(tmp_path: Path) -> None:
     )
     assert outcome is not None
     entry, result = outcome
-    assert entry.slug == "market-mlops-phase1"
+    assert entry.slug == expected_first
     assert result.dry_run
     assert not state_file.exists()
     assert transport.calls == []

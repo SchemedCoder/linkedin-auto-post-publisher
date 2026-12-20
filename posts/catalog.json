@@ -1,6 +1,21 @@
 {
   "posts": [
     {
+      "slug": "forward-deployed-copilot",
+      "repo": "forward-deployed-copilot",
+      "title": "Forward-Deployed AI & MLOps Copilot — Live ML Telemetry & Career RAG Dashboard",
+      "summary": "Want interactive access to my live Python ML & LLM engineering dashboard? Query my career and GitHub architecture with RAG, launch real-time scikit-learn experiments with Plotly ROC and feature telemetry, explore market movers, trending tech, a tech dad joke of the day, and a daily engineering problem—or request visitor access right inside the live app!",
+      "highlights": [
+        "Interactive scikit-learn ML Lab (Random Forest, Gradient Boosting, Logistic Regression) with ROC-AUC, F1, latency, and Plotly charts",
+        "Career & Portfolio RAG Copilot answering technical questions about my engineering experience, stack, and daily tech/market topics",
+        "Live Tech & Market Hub featuring market movers, trending AI headlines, daily tech dad joke, and engineering problem of the day",
+        "Request persisted dashboard access in the app (Google Sign-In) or comment/DM on LinkedIn"
+      ],
+      "repo_url": "https://github.com/SchemedCoder/forward-deployed-copilot",
+      "live_url": "https://forward-deployed-copilot-uyob4gb3za-de.a.run.app",
+      "hashtags": ["MLOps", "AIEngineering", "FastAPI", "Python", "RAG", "ForwardDeployed"]
+    },
+    {
       "slug": "market-mlops-phase1",
       "repo": "market-mlops-phase1",
       "title": "Market MLOps Pipeline — DuckDB, pgvector & MLflow",
