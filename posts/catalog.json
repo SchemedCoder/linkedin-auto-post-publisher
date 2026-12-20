@@ -1,0 +1,88 @@
+{
+  "posts": [
+    {
+      "slug": "market-mlops-phase1",
+      "repo": "market-mlops-phase1",
+      "title": "Market MLOps Pipeline — DuckDB, pgvector & MLflow",
+      "summary": "Built an end-to-end offline MLOps pipeline for market candle ingestion, SQL feature engineering, experiment tracking, and automated CI/retraining.",
+      "highlights": [
+        "DuckDB 2.0+ SQL feature engineering over 5-minute OHLCV Parquet candles",
+        "PostgreSQL 16 (pgvector) backing MLflow 3.18+ tracking and model registry",
+        "Chronological split Random Forest training with offline unit tests (pytest + Ruff)",
+        "GitHub Actions workflows for CI and scheduled/manual model retraining"
+      ],
+      "repo_url": "https://github.com/SchemedCoder/market-mlops-phase1",
+      "hashtags": ["MLOps", "MLflow", "DuckDB", "pgvector", "GitHubActions", "Python"]
+    },
+    {
+      "slug": "skillforge-ai",
+      "repo": "skillforge-ai",
+      "title": "SkillForge AI — Enterprise GenAI, Agentic AI & Medallion Studio",
+      "summary": "Engineered a full-stack GenAI and Agentic AI product uniting Bronze-Silver-Gold data pipelines, BM25 RAG grounding, a 4-agent orchestrator, and BFSI credit-risk modeling.",
+      "highlights": [
+        "Medallion pipeline (JSONL Bronze -> validated/deduped Silver -> SQLite Gold + KPIs)",
+        "4-agent workflow orchestrator with transparent tool-call execution traces",
+        "Provider-agnostic LLM switching across OpenAI, Azure OpenAI, and AWS Bedrock",
+        "BFSI Model Lab with L2 Logistic Regression (ROC-AUC, F1, explainability memos)"
+      ],
+      "repo_url": "https://github.com/SchemedCoder/skillforge-ai",
+      "hashtags": ["AgenticAI", "GenAI", "RAG", "DataEngineering", "MLOps", "Python"]
+    },
+    {
+      "slug": "boston-cloud-validation",
+      "repo": "Boston",
+      "title": "Boston — Cloud-Native FastAPI Data Validation Service on Azure",
+      "summary": "Shipped a containerized FastAPI data validation microservice designed for local-to-Azure parity using passwordless GitHub Actions OIDC CI/CD.",
+      "highlights": [
+        "FastAPI endpoints for single/batch order & payment validation plus readiness/liveness probes",
+        "Same Docker image runs locally via Compose and in Azure Container Apps",
+        "Entra ID Managed Identities (Runtime & Deploy UAMI) with Azure Key Vault secrets",
+        "Zero-downtime Azure Container Apps revisions via GitHub Actions OIDC"
+      ],
+      "repo_url": "https://github.com/SchemedCoder/Boston",
+      "hashtags": ["FastAPI", "Azure", "Docker", "DevOps", "DataEngineering", "Python"]
+    },
+    {
+      "slug": "nifty50-oi-breakout-dashboard",
+      "repo": "-NIFTY-50-Automated-Dashboard-for-Breakout-of-Open-Interest",
+      "title": "NIFTY 50 Automated Intraday Open Interest Breakout Dashboard",
+      "summary": "Built an automated NIFTY 50 intraday options ΔOI tracking engine and live dashboard powered by GitHub Actions and GitHub Pages alongside a real-time Streamlit mode.",
+      "highlights": [
+        "Tracks Put vs. Call Change in Open Interest (ΔOI) accumulation and breakout signals",
+        "Evaluates VWAP proximity, PCR sentiment, and multi-preset trading rules",
+        "Automated workflow updates dashboard JSON feeds and deploys to GitHub Pages",
+        "Supports live 5-15s Streamlit monitoring with configurable strategy parameters"
+      ],
+      "repo_url": "https://github.com/SchemedCoder/-NIFTY-50-Automated-Dashboard-for-Breakout-of-Open-Interest",
+      "live_url": "https://schemedcoder.github.io/-NIFTY-50-Automated-Dashboard-for-Breakout-of-Open-Interest/",
+      "hashtags": ["FinTech", "Python", "Streamlit", "GitHubActions", "DataAnalytics", "Quant"]
+    },
+    {
+      "slug": "llm-dataops-agent",
+      "repo": "LLM-DataOps-Agent",
+      "title": "LLM DataOps Agent — Automated Pipeline Failure Investigation",
+      "summary": "Built a production-shaped FastAPI service where a tool-calling LLM agent investigates data-quality failures and generates structured root-cause incident reports.",
+      "highlights": [
+        "Real pandas data-quality checks feeding a function-calling AgentOrchestrator",
+        "Agent tools inspect failing checks, pull row samples, and query historical stats",
+        "Reliability patterns including retries, timeouts, schema validation, and mocked LLM tests",
+        "Packaged with Docker and CI for repeatable DataOps triage"
+      ],
+      "repo_url": "https://github.com/SchemedCoder/LLM-DataOps-Agent",
+      "hashtags": ["DataOps", "AIEngineering", "FastAPI", "LLM", "DataQuality", "Python"]
+    },
+    {
+      "slug": "realtime-kafka-spark-snowflake",
+      "repo": "Realtime-streaming-pipeline-snowflake-spark",
+      "title": "Real-Time Streaming Data Pipeline — Kafka, PySpark & Snowflake",
+      "summary": "Implemented an end-to-end streaming data engineering pipeline ingesting live events through Apache Kafka and PySpark into a Snowflake Medallion warehouse.",
+      "highlights": [
+        "Event streaming ingestion with Apache Kafka producer and Spark Structured Streaming",
+        "Bronze -> Silver -> Gold layered warehouse modeling inside Snowflake",
+        "Interactive analytics dashboard built with Streamlit"
+      ],
+      "repo_url": "https://github.com/SchemedCoder/Realtime-streaming-pipeline-snowflake-spark",
+      "hashtags": ["DataEngineering", "ApacheKafka", "PySpark", "Snowflake", "Streaming", "Python"]
+    }
+  ]
+}

@@ -1,0 +1,308 @@
+"""Command-line interface for LinkedIn OAuth setup and automated publishing."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import webbrowser
+from collections.abc import Sequence
+from pathlib import Path
+
+from .client import LinkedInAPIError, LinkedInClient, PostDraft
+from .config import ConfigError, LinkedInConfig
+from .github_source import GitHubRepoError
+from .oauth import (
+    DEFAULT_SCOPES,
+    OAuthError,
+    build_authorization_url,
+    exchange_code_for_token,
+    wait_for_oauth_callback,
+)
+from .publisher import (
+    CatalogError,
+    load_catalog,
+    publish_github_repo,
+    publish_next_from_catalog,
+)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="linkedin-publish",
+        description="Official LinkedIn Posts API (OAuth 2.0 + /rest/posts) publisher.",
+    )
+    parser.add_argument(
+        "--dotenv",
+        default=".env",
+        help="Path to optional .env file (default: .env).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    auth_url_p = sub.add_parser("auth-url", help="Print the LinkedIn OAuth 2.0 consent URL.")
+    auth_url_p.add_argument(
+        "--scopes",
+        nargs="+",
+        default=list(DEFAULT_SCOPES),
+        help="OAuth scopes (default: openid profile w_member_social).",
+    )
+
+    ex_p = sub.add_parser("exchange-code", help="Exchange an OAuth authorization code for tokens.")
+    ex_p.add_argument("--code", required=True, help="Authorization code returned by LinkedIn.")
+
+    login_p = sub.add_parser(
+        "oauth-login",
+        help="Run a local callback server to complete LinkedIn OAuth 2.0 in one step.",
+    )
+    login_p.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not open browser automatically.",
+    )
+    login_p.add_argument("--timeout", type=float, default=180.0, help="Callback wait timeout (s).")
+    login_p.add_argument(
+        "--scopes",
+        nargs="+",
+        default=list(DEFAULT_SCOPES),
+        help="OAuth scopes (default: openid profile w_member_social).",
+    )
+
+    sub.add_parser("whoami", help="Verify LinkedIn token via /v2/userinfo and print person URN.")
+
+    text_p = sub.add_parser("post-text", help="Publish a custom post (with optional image).")
+    text_p.add_argument("--text", required=True, help="Post commentary text (<= 3000 chars).")
+    text_p.add_argument("--image", default=None, help="Optional path to .png/.jpg/.gif image.")
+    text_p.add_argument("--alt-text", default=None, help="Optional image alt text.")
+    text_p.add_argument(
+        "--visibility",
+        default="PUBLIC",
+        choices=("PUBLIC", "CONNECTIONS", "LOGGED_IN"),
+    )
+    text_p.add_argument("--dry-run", action="store_true", help="Preview payload without posting.")
+
+    repo_p = sub.add_parser(
+        "post-repo",
+        help="Generate and publish a post from a public GitHub repo.",
+    )
+    repo_p.add_argument("--repo", required=True, help="GitHub repository name.")
+    repo_p.add_argument(
+        "--owner",
+        default=None,
+        help="GitHub owner (default: GITHUB_OWNER or SchemedCoder).",
+    )
+    repo_p.add_argument("--note", default=None, help="Optional intro note prepended to post.")
+    repo_p.add_argument(
+        "--visibility",
+        default="PUBLIC",
+        choices=("PUBLIC", "CONNECTIONS", "LOGGED_IN"),
+    )
+    repo_p.add_argument("--dry-run", action="store_true", help="Preview payload without posting.")
+
+    next_p = sub.add_parser(
+        "publish-next",
+        help="Publish the next queued project from catalog.json.",
+    )
+    next_p.add_argument("--catalog", default="posts/catalog.json", help="Path to catalog JSON.")
+    next_p.add_argument("--state", default="posts/state.json", help="Path to state JSON.")
+    next_p.add_argument("--slug", default=None, help="Specific catalog slug to publish.")
+    next_p.add_argument("--dry-run", action="store_true", help="Preview payload without posting.")
+
+    val_p = sub.add_parser(
+        "validate-catalog",
+        help="Validate posts/catalog.json formatting and limits.",
+    )
+    val_p.add_argument("--catalog", default="posts/catalog.json", help="Path to catalog JSON.")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    try:
+        config = LinkedInConfig.from_env(dotenv_path=args.dotenv)
+
+        if args.command == "validate-catalog":
+            entries = load_catalog(args.catalog)
+            print(f"Validated {len(entries)} catalog entries in {args.catalog}.")
+            for entry in entries:
+                print(f"  - {entry.slug}: {len(entry.to_commentary())} chars -> {entry.repo_url}")
+            return 0
+
+        if args.command == "auth-url":
+            if not config.client_id:
+                raise ConfigError("LINKEDIN_CLIENT_ID is required for auth-url.")
+            url, state = build_authorization_url(
+                client_id=config.client_id,
+                redirect_uri=config.redirect_uri,
+                scopes=args.scopes,
+            )
+            print(f"Authorization URL:\n{url}\n\nState (verify on callback): {state}")
+            return 0
+
+        if args.command == "exchange-code":
+            if not config.client_id or not config.client_secret:
+                raise ConfigError("LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET are required.")
+            bundle = exchange_code_for_token(
+                client_id=config.client_id,
+                client_secret=config.client_secret,
+                code=args.code,
+                redirect_uri=config.redirect_uri,
+            )
+            print(
+                json.dumps(
+                    {
+                        "access_token": bundle.access_token,
+                        "expires_in": bundle.expires_in,
+                        "refresh_token": bundle.refresh_token,
+                        "refresh_token_expires_in": bundle.refresh_token_expires_in,
+                        "scope": bundle.scope,
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+
+        if args.command == "oauth-login":
+            if not config.client_id or not config.client_secret:
+                raise ConfigError("LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET are required.")
+            url, state = build_authorization_url(
+                client_id=config.client_id,
+                redirect_uri=config.redirect_uri,
+                scopes=args.scopes,
+            )
+            print(f"Open this URL in your browser to authorize:\n{url}\n")
+            if not args.no_browser:
+                webbrowser.open(url)
+            code = wait_for_oauth_callback(
+                redirect_uri=config.redirect_uri,
+                expected_state=state,
+                timeout_seconds=args.timeout,
+            )
+            bundle = exchange_code_for_token(
+                client_id=config.client_id,
+                client_secret=config.client_secret,
+                code=code,
+                redirect_uri=config.redirect_uri,
+            )
+            tmp_cfg = LinkedInConfig(
+                access_token=bundle.access_token,
+                api_version=config.api_version,
+            )
+            profile = LinkedInClient(tmp_cfg).get_userinfo()
+            print("Authenticated successfully!")
+            print(f"Name: {profile.name}")
+            print(f"Person URN: {profile.person_urn}")
+            print(f"LINKEDIN_ACCESS_TOKEN={bundle.access_token}")
+            if bundle.refresh_token:
+                print(f"LINKEDIN_REFRESH_TOKEN={bundle.refresh_token}")
+            return 0
+
+        client = LinkedInClient(config)
+
+        if args.command == "whoami":
+            profile = client.get_userinfo()
+            print(
+                json.dumps(
+                    {
+                        "name": profile.name,
+                        "person_urn": profile.person_urn,
+                        "email": profile.email,
+                        "locale": profile.locale,
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+
+        if args.command == "post-text":
+            draft = PostDraft(
+                commentary=args.text,
+                visibility=args.visibility,
+                image_path=Path(args.image) if args.image else None,
+                image_alt_text=args.alt_text,
+            )
+            result = client.create_post(draft, dry_run=args.dry_run)
+            print(
+                json.dumps(
+                    {
+                        "dry_run": result.dry_run,
+                        "status_code": result.status_code,
+                        "post_urn": result.post_urn,
+                        "post_url": result.post_url,
+                        "payload": result.payload,
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+
+        if args.command == "post-repo":
+            owner = args.owner or config.github_owner
+            result = publish_github_repo(
+                client=client,
+                owner=owner,
+                repo=args.repo,
+                note=args.note,
+                visibility=args.visibility,
+                dry_run=args.dry_run,
+            )
+            print(
+                json.dumps(
+                    {
+                        "dry_run": result.dry_run,
+                        "status_code": result.status_code,
+                        "post_urn": result.post_urn,
+                        "post_url": result.post_url,
+                        "payload": result.payload,
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+
+        if args.command == "publish-next":
+            outcome = publish_next_from_catalog(
+                client=client,
+                catalog_path=args.catalog,
+                state_path=args.state,
+                slug=args.slug,
+                dry_run=args.dry_run,
+            )
+            if outcome is None:
+                print("All catalog entries have already been published.")
+                return 0
+            entry, result = outcome
+            print(
+                json.dumps(
+                    {
+                        "slug": entry.slug,
+                        "repo": entry.repo,
+                        "dry_run": result.dry_run,
+                        "status_code": result.status_code,
+                        "post_urn": result.post_urn,
+                        "post_url": result.post_url,
+                        "payload": result.payload,
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+
+    except (
+        ConfigError,
+        OAuthError,
+        LinkedInAPIError,
+        GitHubRepoError,
+        CatalogError,
+        ValueError,
+    ) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

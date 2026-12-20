@@ -1,0 +1,104 @@
+name: Publish LinkedIn Project Post
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Publish mode"
+        required: true
+        default: "publish-next"
+        type: choice
+        options:
+          - publish-next
+          - post-repo
+          - post-custom
+      repo_name:
+        description: "GitHub repo name under GITHUB_OWNER (used when mode=post-repo)"
+        required: false
+        default: "market-mlops-phase1"
+        type: string
+      slug:
+        description: "Specific catalog slug (optional when mode=publish-next)"
+        required: false
+        default: ""
+        type: string
+      custom_text:
+        description: "Custom post text (used when mode=post-custom)"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Preview payload without calling POST /rest/posts"
+        required: true
+        default: true
+        type: boolean
+  repository_dispatch:
+    types: [linkedin_publish]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package
+        run: pip install --no-deps -e .
+
+      - name: Run LinkedIn publisher
+        env:
+          LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
+          LINKEDIN_REFRESH_TOKEN: ${{ secrets.LINKEDIN_REFRESH_TOKEN }}
+          LINKEDIN_CLIENT_ID: ${{ secrets.LINKEDIN_CLIENT_ID }}
+          LINKEDIN_CLIENT_SECRET: ${{ secrets.LINKEDIN_CLIENT_SECRET }}
+          LINKEDIN_PERSON_URN: ${{ secrets.LINKEDIN_PERSON_URN }}
+          LINKEDIN_API_VERSION: ${{ vars.LINKEDIN_API_VERSION || '202611' }}
+          GITHUB_OWNER: ${{ vars.GITHUB_OWNER || github.repository_owner }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DRY_FLAG=""
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.dry_run }}" == "true" ]]; then
+            DRY_FLAG="--dry-run"
+          fi
+
+          if [[ "${{ github.event_name }}" == "repository_dispatch" ]]; then
+            REPO="${{ github.event.client_payload.repo }}"
+            NOTE="${{ github.event.client_payload.note }}"
+            if [[ -n "$NOTE" ]]; then
+              linkedin-publish post-repo --repo "$REPO" --note "$NOTE"
+            else
+              linkedin-publish post-repo --repo "$REPO"
+            fi
+          elif [[ "${{ inputs.mode }}" == "publish-next" ]]; then
+            if [[ -n "${{ inputs.slug }}" ]]; then
+              linkedin-publish publish-next --catalog posts/catalog.json --state posts/state.json --slug "${{ inputs.slug }}" $DRY_FLAG
+            else
+              linkedin-publish publish-next --catalog posts/catalog.json --state posts/state.json $DRY_FLAG
+            fi
+          elif [[ "${{ inputs.mode }}" == "post-repo" ]]; then
+            linkedin-publish post-repo --repo "${{ inputs.repo_name }}" $DRY_FLAG
+          elif [[ "${{ inputs.mode }}" == "post-custom" ]]; then
+            linkedin-publish post-text --text "${{ inputs.custom_text }}" $DRY_FLAG
+          fi
+
+      - name: Persist catalog publish state
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.mode == 'publish-next' &&
+          inputs.dry_run == false
+        run: |
+          if ! git diff --quiet posts/state.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add posts/state.json
+            git commit -m "chore: record published LinkedIn post in state.json"
+            git push
+          fi

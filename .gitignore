@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+.venv/
+venv/
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+tokens.json
+*.pem
+*.key
