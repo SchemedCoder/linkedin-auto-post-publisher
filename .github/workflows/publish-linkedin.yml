@@ -63,30 +63,43 @@ jobs:
           LINKEDIN_API_VERSION: ${{ vars.LINKEDIN_API_VERSION || '202611' }}
           GITHUB_OWNER: ${{ vars.GITHUB_OWNER || github.repository_owner }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_REPO_NAME: ${{ inputs.repo_name }}
+          INPUT_SLUG: ${{ inputs.slug }}
+          INPUT_CUSTOM_TEXT: ${{ inputs.custom_text }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          DISPATCH_REPO: ${{ github.event.client_payload.repo }}
+          DISPATCH_NOTE: ${{ github.event.client_payload.note }}
         run: |
-          DRY_FLAG=""
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.dry_run }}" == "true" ]]; then
-            DRY_FLAG="--dry-run"
+          DRY_ARGS=()
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_DRY_RUN" == "true" ]]; then
+            DRY_ARGS+=(--dry-run)
           fi
 
-          if [[ "${{ github.event_name }}" == "repository_dispatch" ]]; then
-            REPO="${{ github.event.client_payload.repo }}"
-            NOTE="${{ github.event.client_payload.note }}"
-            if [[ -n "$NOTE" ]]; then
-              linkedin-publish post-repo --repo "$REPO" --note "$NOTE"
-            else
-              linkedin-publish post-repo --repo "$REPO"
+          if [[ "$EVENT_NAME" == "repository_dispatch" ]]; then
+            if [[ -z "$DISPATCH_REPO" ]]; then
+              echo "Error: client_payload.repo is required for repository_dispatch." >&2
+              exit 1
             fi
-          elif [[ "${{ inputs.mode }}" == "publish-next" ]]; then
-            if [[ -n "${{ inputs.slug }}" ]]; then
-              linkedin-publish publish-next --catalog posts/catalog.json --state posts/state.json --slug "${{ inputs.slug }}" $DRY_FLAG
+            if [[ -n "$DISPATCH_NOTE" ]]; then
+              linkedin-publish post-repo --repo "$DISPATCH_REPO" --note "$DISPATCH_NOTE"
             else
-              linkedin-publish publish-next --catalog posts/catalog.json --state posts/state.json $DRY_FLAG
+              linkedin-publish post-repo --repo "$DISPATCH_REPO"
             fi
-          elif [[ "${{ inputs.mode }}" == "post-repo" ]]; then
-            linkedin-publish post-repo --repo "${{ inputs.repo_name }}" $DRY_FLAG
-          elif [[ "${{ inputs.mode }}" == "post-custom" ]]; then
-            linkedin-publish post-text --text "${{ inputs.custom_text }}" $DRY_FLAG
+          elif [[ "$INPUT_MODE" == "publish-next" ]]; then
+            if [[ -n "$INPUT_SLUG" ]]; then
+              linkedin-publish publish-next --catalog posts/catalog.json --state posts/state.json --slug "$INPUT_SLUG" "${DRY_ARGS[@]}"
+            else
+              linkedin-publish publish-next --catalog posts/catalog.json --state posts/state.json "${DRY_ARGS[@]}"
+            fi
+          elif [[ "$INPUT_MODE" == "post-repo" ]]; then
+            linkedin-publish post-repo --repo "$INPUT_REPO_NAME" "${DRY_ARGS[@]}"
+          elif [[ "$INPUT_MODE" == "post-custom" ]]; then
+            linkedin-publish post-text --text "$INPUT_CUSTOM_TEXT" "${DRY_ARGS[@]}"
+          else
+            echo "Error: Unsupported mode '$INPUT_MODE'." >&2
+            exit 1
           fi
 
       - name: Persist catalog publish state
