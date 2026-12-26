@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import webbrowser
 from collections.abc import Sequence
@@ -11,7 +12,17 @@ from pathlib import Path
 
 from .client import LinkedInAPIError, LinkedInClient, PostDraft
 from .config import ConfigError, LinkedInConfig
+from .drafter import (
+    DraftError,
+    choose_next_pillar,
+    generate_market_draft,
+    load_history,
+    record_draft,
+    save_draft_markdown,
+    save_history,
+)
 from .github_source import GitHubRepoError
+from .mailer import MailerError, SmtpConfig, send_draft_email
 from .oauth import (
     DEFAULT_SCOPES,
     OAuthError,
@@ -25,6 +36,7 @@ from .publisher import (
     publish_github_repo,
     publish_next_from_catalog,
 )
+from .signals import PILLARS, collect_market_signals
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -113,6 +125,70 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     val_p.add_argument("--catalog", default="posts/catalog.json", help="Path to catalog JSON.")
 
+    draft_p = sub.add_parser(
+        "draft-market-post",
+        help="Collect public market signals, draft a LinkedIn post, and optionally email it.",
+    )
+    draft_p.add_argument(
+        "--profile",
+        default="profile/profile.md",
+        help="Path to profile & voice markdown file.",
+    )
+    draft_p.add_argument(
+        "--history",
+        default="drafts/history.json",
+        help="Path to draft history JSON (pillar rotation & deduplication).",
+    )
+    draft_p.add_argument(
+        "--out-dir",
+        default="drafts",
+        help="Directory to write generated markdown drafts.",
+    )
+    draft_p.add_argument(
+        "--pillar",
+        default=None,
+        choices=PILLARS,
+        help="Optional pillar override (default: auto-rotate).",
+    )
+    draft_p.add_argument(
+        "--days",
+        type=int,
+        default=7,
+        help="Lookback window in days for public market signals (default: 7).",
+    )
+    draft_p.add_argument(
+        "--max-signals",
+        type=int,
+        default=6,
+        help="Maximum market signals to pass to the drafter (default: 6).",
+    )
+    draft_p.add_argument(
+        "--llm-provider",
+        default="auto",
+        choices=("auto", "gemini", "openai", "template"),
+        help="Draft generator backend (default: auto).",
+    )
+    draft_p.add_argument(
+        "--send-email",
+        action="store_true",
+        help="Email the generated draft for review via SMTP.",
+    )
+    draft_p.add_argument(
+        "--repo-url",
+        default=None,
+        help="Repository URL included in email instructions.",
+    )
+    draft_p.add_argument(
+        "--summary-file",
+        default=None,
+        help="Optional markdown file (e.g. $GITHUB_STEP_SUMMARY) to append the draft to.",
+    )
+    draft_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview draft JSON without saving files or sending email.",
+    )
+
     return parser
 
 
@@ -197,6 +273,61 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"LINKEDIN_ACCESS_TOKEN={bundle.access_token}")
             if bundle.refresh_token:
                 print(f"LINKEDIN_REFRESH_TOKEN={bundle.refresh_token}")
+            return 0
+
+        if args.command == "draft-market-post":
+            profile_path = Path(args.profile)
+            if not profile_path.is_file():
+                raise DraftError(f"Profile guide not found: '{profile_path}'.")
+            profile_md = profile_path.read_text(encoding="utf-8")
+            history = load_history(args.history)
+            pillar = args.pillar or choose_next_pillar(history.last_pillar)
+            recent_titles = [
+                str(item.get("title") or "")
+                for item in history.drafts
+                if item.get("title")
+            ]
+            signals = collect_market_signals(
+                pillar,
+                days=args.days,
+                max_signals=args.max_signals,
+                exclude_urls=history.used_urls,
+                github_token=config.github_token,
+            )
+            draft = generate_market_draft(
+                profile_markdown=profile_md,
+                pillar=pillar,
+                signals=signals,
+                recent_titles=recent_titles,
+                provider=args.llm_provider,
+            )
+            draft_path: str | None = None
+            email_sent = False
+            if not args.dry_run:
+                saved = save_draft_markdown(args.out_dir, draft)
+                draft_path = str(saved)
+                updated_history = record_draft(history, draft, draft_path)
+                save_history(args.history, updated_history)
+                if args.send_email:
+                    smtp_cfg = SmtpConfig.from_env()
+                    send_draft_email(
+                        draft,
+                        smtp_cfg,
+                        repo_url=args.repo_url,
+                        token_issued_at=os.environ.get("LINKEDIN_TOKEN_ISSUED_AT"),
+                    )
+                    email_sent = True
+
+            if args.summary_file:
+                summary_path = Path(args.summary_file)
+                with summary_path.open("a", encoding="utf-8") as fh:
+                    fh.write(draft.to_markdown() + "\n")
+
+            output = draft.to_dict()
+            output["dry_run"] = args.dry_run
+            output["draft_file"] = draft_path
+            output["email_sent"] = email_sent
+            print(json.dumps(output, indent=2))
             return 0
 
         client = LinkedInClient(config)
@@ -296,6 +427,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         LinkedInAPIError,
         GitHubRepoError,
         CatalogError,
+        DraftError,
+        MailerError,
         ValueError,
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
