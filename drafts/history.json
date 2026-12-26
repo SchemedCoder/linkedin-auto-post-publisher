@@ -1,5 +1,17 @@
 {
-  "last_pillar": null,
-  "used_urls": [],
-  "drafts": []
+  "last_pillar": "data-engineering",
+  "used_urls": [
+    "https://duckdb.org/2026/12/23/hex-agent-infrastructure.html"
+  ],
+  "drafts": [
+    {
+      "date": "2026-12-26",
+      "pillar": "data-engineering",
+      "title": "DuckDB as the Foundation for Agent Data Pipelines",
+      "file": "drafts/2026-12-26-data-engineering.md",
+      "source_urls": [
+        "https://duckdb.org/2026/12/23/hex-agent-infrastructure.html"
+      ]
+    }
+  ]
 }
