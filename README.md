@@ -94,7 +94,7 @@ linkedin-publish publish-next
 
 ## Twice-Weekly Market Draft & Email Review (No LinkedIn Scraping)
 
-In addition to direct repository showcase posts, [`.github/workflows/draft-linkedin.yml`](.github/workflows/draft-linkedin.yml) runs every **Tuesday & Friday at 09:00 AM IST (`03:30 UTC`)** to:
+In addition to direct repository showcase posts, [`.github/workflows/draft-linkedin.yml`](.github/workflows/draft-linkedin.yml) runs every **Wednesday & Saturday at 07:00 PM IST (`13:30 UTC`)** to:
 
 1. Read your profile, stack, projects, and tone rules from [`profile/profile.md`](profile/profile.md).
 2. Rotate smoothly across your 5 pillars (`data-engineering`, `genai-engineering`, `agentic-ai`, `mlops`, `career-advice`).

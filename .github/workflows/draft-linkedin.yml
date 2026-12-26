@@ -2,8 +2,8 @@ name: Draft LinkedIn Market Post (Email Review)
 
 on:
   schedule:
-    # Twice weekly: Tuesday & Friday at 09:00 AM IST (03:30 UTC)
-    - cron: "30 3 * * 2,5"
+    # Twice weekly: Wednesday & Saturday at 07:00 PM IST (13:30 UTC)
+    - cron: "30 13 * * 3,6"
   workflow_dispatch:
     inputs:
       pillar:
