@@ -1,0 +1,144 @@
+name: Draft LinkedIn Market Post (Email Review)
+
+on:
+  schedule:
+    # Twice weekly: Tuesday & Friday at 09:00 AM IST (03:30 UTC)
+    - cron: "30 3 * * 2,5"
+  workflow_dispatch:
+    inputs:
+      pillar:
+        description: "Content pillar (auto rotates across all 5 pillars)"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - data-engineering
+          - genai-engineering
+          - agentic-ai
+          - mlops
+          - career-advice
+      llm_provider:
+        description: "LLM provider (auto uses GEMINI_API_KEY or OPENAI_API_KEY)"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - gemini
+          - openai
+          - template
+      days:
+        description: "Lookback window in days for public market signals"
+        required: true
+        default: 7
+        type: number
+      send_email:
+        description: "Email the draft for review (requires GMAIL_USER & GMAIL_APP_PASSWORD)"
+        required: true
+        default: true
+        type: boolean
+      dry_run:
+        description: "Preview only (do not commit draft/history or send email)"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package
+        run: pip install --no-deps -e .
+
+      - name: Generate market-aware LinkedIn draft
+        id: drafter
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-4o-mini' }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || 'https://api.openai.com/v1' }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '465' }}
+          DRAFT_RECIPIENT_EMAIL: ${{ secrets.DRAFT_RECIPIENT_EMAIL || vars.DRAFT_RECIPIENT_EMAIL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_OWNER: ${{ vars.GITHUB_OWNER || github.repository_owner }}
+          LINKEDIN_TOKEN_ISSUED_AT: ${{ vars.LINKEDIN_TOKEN_ISSUED_AT }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PILLAR: ${{ inputs.pillar }}
+          INPUT_PROVIDER: ${{ inputs.llm_provider }}
+          INPUT_DAYS: ${{ inputs.days }}
+          INPUT_SEND_EMAIL: ${{ inputs.send_email }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          PROVIDER="${INPUT_PROVIDER:-auto}"
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            PROVIDER="auto"
+            if [[ -z "$GEMINI_API_KEY" && -z "$OPENAI_API_KEY" ]]; then
+              echo "No GEMINI_API_KEY or OPENAI_API_KEY secret configured yet; using template signal digest."
+              PROVIDER="template"
+            fi
+          fi
+
+          ARGS=(
+            draft-market-post
+            --profile profile/profile.md
+            --history drafts/history.json
+            --out-dir drafts
+            --days "${INPUT_DAYS:-7}"
+            --llm-provider "$PROVIDER"
+            --repo-url "$REPO_URL"
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          )
+
+          if [[ -n "$INPUT_PILLAR" && "$INPUT_PILLAR" != "auto" ]]; then
+            ARGS+=(--pillar "$INPUT_PILLAR")
+          fi
+
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            if [[ -n "$GMAIL_USER" && -n "$GMAIL_APP_PASSWORD" ]]; then
+              ARGS+=(--send-email)
+            else
+              echo "Skipping email send: add GMAIL_USER and GMAIL_APP_PASSWORD secrets to receive review emails."
+            fi
+          else
+            if [[ "$INPUT_DRY_RUN" == "true" ]]; then
+              ARGS+=(--dry-run)
+            elif [[ "$INPUT_SEND_EMAIL" == "true" ]]; then
+              ARGS+=(--send-email)
+            fi
+          fi
+
+          linkedin-publish "${ARGS[@]}"
+
+          if [[ "$EVENT_NAME" == "schedule" || "$INPUT_DRY_RUN" != "true" ]]; then
+            echo "saved=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "saved=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit draft and history
+        if: steps.drafter.outputs.saved == 'true'
+        run: |
+          if [[ -n "$(git status --porcelain drafts/)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add drafts/
+            git commit -m "chore: save scheduled LinkedIn market draft"
+            git push
+          fi
