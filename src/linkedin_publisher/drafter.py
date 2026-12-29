@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -286,14 +287,18 @@ def _normalize_draft_payload(
     )
 
 
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_GEMINI_FALLBACK_MODEL = "gemini-2.5-flash-lite"
+
+
 def _call_gemini(
     prompt: str,
     *,
     api_key: str,
     model: str,
     transport: HttpTransport,
+    retry_delays: Sequence[float] = (2.0, 4.0),
 ) -> dict[str, Any]:
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = json.dumps(
         {
             "contents": [{"parts": [{"text": prompt}]}],
@@ -303,24 +308,46 @@ def _call_gemini(
             },
         }
     ).encode("utf-8")
-    resp = transport.request(
-        "POST",
-        url,
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        },
-        body=body,
-        timeout=60.0,
-    )
-    if resp.status_code >= 400:
-        raise DraftError(f"Gemini API error ({resp.status_code}): {resp.text[:300]}")
-    data = resp.json()
-    try:
-        text = data["candidates"][0]["content"]["parts"][0]["text"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise DraftError(f"Unexpected Gemini response structure: {data}") from exc
-    return _extract_json_object(str(text))
+
+    models_to_try = [model]
+    if model == DEFAULT_GEMINI_MODEL and _GEMINI_FALLBACK_MODEL != model:
+        models_to_try.append(_GEMINI_FALLBACK_MODEL)
+
+    last_error = ""
+    for candidate_model in models_to_try:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{candidate_model}:generateContent"
+        )
+        attempts = len(retry_delays) + 1
+        for attempt in range(attempts):
+            resp = transport.request(
+                "POST",
+                url,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": api_key,
+                },
+                body=body,
+                timeout=60.0,
+            )
+            if resp.status_code < 400:
+                data = resp.json()
+                try:
+                    text = data["candidates"][0]["content"]["parts"][0]["text"]
+                except (KeyError, IndexError, TypeError) as exc:
+                    raise DraftError(f"Unexpected Gemini response structure: {data}") from exc
+                return _extract_json_object(str(text))
+
+            last_error = (
+                f"Gemini API error ({resp.status_code}) on {candidate_model}: {resp.text[:300]}"
+            )
+            if resp.status_code not in _RETRYABLE_STATUS_CODES:
+                raise DraftError(last_error)
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+
+    raise DraftError(last_error or "Gemini API request failed after retries.")
 
 
 def _call_openai_compatible(

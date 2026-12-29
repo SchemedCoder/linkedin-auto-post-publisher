@@ -171,3 +171,57 @@ def test_topic_is_included_in_prompt_and_same_day_drafts_do_not_overwrite(tmp_pa
     assert _parse_int_days("7.0") == 7
     assert _parse_int_days("14") == 14
 
+
+def test_call_gemini_retries_on_503_and_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    from linkedin_publisher.drafter import _call_gemini
+
+    class SequenceTransport:
+        def __init__(self, responses: list[HttpResponse]) -> None:
+            self.responses = list(responses)
+            self.urls: list[str] = []
+
+        def request(
+            self,
+            method: str,
+            url: str,
+            headers: dict[str, str] | None = None,
+            body: bytes | None = None,
+            timeout: float = 30.0,
+        ) -> HttpResponse:
+            self.urls.append(url)
+            return self.responses.pop(0)
+
+    monkeypatch.setattr("linkedin_publisher.drafter.time.sleep", lambda _s: None)
+    ok_body = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "text": json.dumps(
+                                {
+                                    "title": "Retry Worked",
+                                    "post_text": "Recovered cleanly.",
+                                }
+                            )
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    tx = SequenceTransport(
+        [
+            HttpResponse(status_code=503, headers={}, body=b'{"error":{"code":503}}'),
+            HttpResponse(
+                status_code=200,
+                headers={"Content-Type": "application/json"},
+                body=json.dumps(ok_body).encode(),
+            ),
+        ]
+    )
+    parsed = _call_gemini("prompt", api_key="k", model="gemini-2.5-flash", transport=tx)
+    assert parsed["title"] == "Retry Worked"
+    assert len(tx.urls) == 2
+
+
