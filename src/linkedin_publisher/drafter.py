@@ -169,8 +169,15 @@ def build_draft_prompt(
     pillar: str,
     signals: Sequence[MarketSignal],
     recent_titles: Sequence[str] = (),
+    topic: str | None = None,
 ) -> str:
     label = PILLAR_LABELS.get(pillar, pillar)
+    cleaned_topic = (topic or "").strip()
+    topic_block = (
+        f"=== REQUESTED TOPIC / ANGLE (PRIORITIZE THIS) ===\n{cleaned_topic}\n\n"
+        if cleaned_topic
+        else ""
+    )
     signal_lines = [
         (
             f"{idx}. [{sig.source}] {sig.title}\n"
@@ -184,6 +191,7 @@ def build_draft_prompt(
     return (
         "You are ghostwriting ONE authentic LinkedIn post for the engineer below.\n"
         f"Today's content pillar: {label} ({pillar}).\n\n"
+        f"{topic_block}"
         "=== AUTHOR PROFILE & VOICE GUIDE ===\n"
         f"{profile_markdown.strip()}\n\n"
         "=== RECENT POST TITLES (DO NOT REPEAT) ===\n"
@@ -405,6 +413,7 @@ def generate_market_draft(
     pillar: str,
     signals: Sequence[MarketSignal],
     recent_titles: Sequence[str] = (),
+    topic: str | None = None,
     provider: str = "auto",
     gemini_api_key: str | None = None,
     gemini_model: str | None = None,
@@ -446,6 +455,7 @@ def generate_market_draft(
         pillar=pillar,
         signals=signals,
         recent_titles=recent_titles,
+        topic=topic,
     )
 
     if chosen == "gemini":
@@ -491,6 +501,11 @@ def generate_market_draft(
 def save_draft_markdown(out_dir: str | Path, draft: GeneratedDraft) -> Path:
     directory = Path(out_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{draft.date}-{draft.pillar}.md"
+    base = f"{draft.date}-{draft.pillar}"
+    path = directory / f"{base}.md"
+    counter = 2
+    while path.exists():
+        path = directory / f"{base}-{counter}.md"
+        counter += 1
     path.write_text(draft.to_markdown(), encoding="utf-8")
     return path

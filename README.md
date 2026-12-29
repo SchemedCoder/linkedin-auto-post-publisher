@@ -249,7 +249,7 @@ linkedin-publish validate-catalog
 | `linkedin-publish publish-next [--dry-run]` | Publish next queued project &amp; record URN in `posts/state.json` | `LINKEDIN_ACCESS_TOKEN` |
 | `linkedin-publish post-repo --repo <name> [--dry-run]` | Generate &amp; publish a showcase from any public GitHub repo | `LINKEDIN_ACCESS_TOKEN` |
 | `linkedin-publish post-text --text "..." [--image ...]` | Publish custom approved copy (optional image &amp; alt text) | `LINKEDIN_ACCESS_TOKEN` |
-| `linkedin-publish draft-market-post [--send-email]` | Gather public signals, draft grounded post &amp; email for review | `GEMINI_API_KEY` or `OPENAI_API_KEY` *(optional with `--llm-provider template`)* |
+| `linkedin-publish draft-market-post [--topic ...] [--send-email]` | Gather public signals, draft grounded post (optional custom topic) &amp; email | `GEMINI_API_KEY` or `OPENAI_API_KEY` *(optional with `--llm-provider template`)* |
 
 ---
 
@@ -276,6 +276,7 @@ Configure these under **Settings → Secrets and variables → Actions**:
 
 | Workflow | Trigger / Schedule | Behavior |
 | :--- | :--- | :--- |
+| **[`instant-linkedin-post.yml`](.github/workflows/instant-linkedin-post.yml)** | **On-Demand** (`workflow_dispatch` only) | Immediately generates a post (optional custom `topic`, optional `publish_now: true`) + email copy |
 | **[`draft-linkedin.yml`](.github/workflows/draft-linkedin.yml)** | **Wed &amp; Sat · 7:00 PM IST** (`30 13 * * 3,6` UTC) + manual | Collects signals → drafts post → commits to `drafts/` → emails for review |
 | **[`publish-linkedin.yml`](.github/workflows/publish-linkedin.yml)** | **Mon &amp; Thu · 3:00 PM IST** (`30 9 * * 1,4` UTC) + manual (`dry_run: true` default) | Publishes queued catalog entry, repo showcase, or custom approved copy |
 | **[`ci.yml`](.github/workflows/ci.yml)** | Push / PR to `main` | Runs `ruff check src tests`, offline `pytest -v`, and `validate-catalog` |

@@ -141,3 +141,33 @@ def test_generate_market_draft_requires_api_key_in_auto_mode(
             signals=_sample_signals(),
             provider="auto",
         )
+
+
+def test_topic_is_included_in_prompt_and_same_day_drafts_do_not_overwrite(tmp_path: Path) -> None:
+    from linkedin_publisher.cli import _parse_int_days
+    from linkedin_publisher.drafter import build_draft_prompt
+
+    prompt = build_draft_prompt(
+        profile_markdown="# Navin",
+        pillar="mlops",
+        signals=_sample_signals(),
+        topic="CI regression gates for LLM evals",
+    )
+    assert "REQUESTED TOPIC / ANGLE" in prompt
+    assert "CI regression gates for LLM evals" in prompt
+
+    draft = generate_market_draft(
+        profile_markdown="# Navin",
+        pillar="mlops",
+        signals=_sample_signals(),
+        provider="template",
+        today="2026-12-29",
+    )
+    first = save_draft_markdown(tmp_path / "drafts", draft)
+    second = save_draft_markdown(tmp_path / "drafts", draft)
+    assert first.name == "2026-12-29-mlops.md"
+    assert second.name == "2026-12-29-mlops-2.md"
+
+    assert _parse_int_days("7.0") == 7
+    assert _parse_int_days("14") == 14
+

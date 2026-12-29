@@ -39,6 +39,16 @@ from .publisher import (
 from .signals import PILLARS, collect_market_signals
 
 
+def _parse_int_days(raw: str) -> int:
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid int value: {raw!r}") from exc
+    if not value.is_integer() or value < 1:
+        raise argparse.ArgumentTypeError(f"days must be a positive integer, got {raw!r}")
+    return int(value)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="linkedin-publish",
@@ -151,8 +161,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional pillar override (default: auto-rotate).",
     )
     draft_p.add_argument(
+        "--topic",
+        default=None,
+        help="Optional custom topic or angle to prioritize in the generated post.",
+    )
+    draft_p.add_argument(
         "--days",
-        type=int,
+        type=_parse_int_days,
         default=7,
         help="Lookback window in days for public market signals (default: 7).",
     )
@@ -177,6 +192,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--repo-url",
         default=None,
         help="Repository URL included in email instructions.",
+    )
+    draft_p.add_argument(
+        "--output-json",
+        default=None,
+        help="Optional path to write the generated draft JSON output.",
     )
     draft_p.add_argument(
         "--summary-file",
@@ -299,6 +319,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 pillar=pillar,
                 signals=signals,
                 recent_titles=recent_titles,
+                topic=args.topic,
                 provider=args.llm_provider,
             )
             draft_path: str | None = None
@@ -327,7 +348,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             output["dry_run"] = args.dry_run
             output["draft_file"] = draft_path
             output["email_sent"] = email_sent
-            print(json.dumps(output, indent=2))
+            serialized = json.dumps(output, indent=2)
+            if args.output_json:
+                out_json_path = Path(args.output_json)
+                out_json_path.parent.mkdir(parents=True, exist_ok=True)
+                out_json_path.write_text(serialized + "\n", encoding="utf-8")
+            print(serialized)
             return 0
 
         client = LinkedInClient(config)
