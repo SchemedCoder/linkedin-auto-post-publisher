@@ -249,7 +249,11 @@ linkedin-publish validate-catalog
 | `linkedin-publish publish-next [--dry-run]` | Publish next queued project &amp; record URN in `posts/state.json` | `LINKEDIN_ACCESS_TOKEN` |
 | `linkedin-publish post-repo --repo <name> [--dry-run]` | Generate &amp; publish a showcase from any public GitHub repo | `LINKEDIN_ACCESS_TOKEN` |
 | `linkedin-publish post-text --text "..." [--image ...]` | Publish custom approved copy (optional image &amp; alt text) | `LINKEDIN_ACCESS_TOKEN` |
-| `linkedin-publish draft-market-post [--topic ...] [--send-email]` | Gather public signals, draft grounded post (optional custom topic) &amp; email | `GEMINI_API_KEY` or `OPENAI_API_KEY` *(optional with `--llm-provider template`)* |
+| `linkedin-publish draft-market-post [--topic ...] [--send-email]` | Gather public signals, draft LinkedIn + X copy &amp; email | `GEMINI_API_KEY` or `OPENAI_API_KEY` *(optional with `--llm-provider template`)* |
+| `linkedin-publish x-auth-url` | Print X API v2 OAuth 2.0 PKCE consent URL + verifier | `X_CLIENT_ID` |
+| `linkedin-publish x-exchange-code --code ... --verifier ...` | Exchange X auth code for access + refresh tokens | `X_CLIENT_ID`, `X_CLIENT_SECRET` |
+| `linkedin-publish x-whoami` | Verify X token via `GET /2/users/me` | `X_ACCESS_TOKEN` or `X_REFRESH_TOKEN` |
+| `linkedin-publish post-x (--text ... \| --from-draft-json ...)` | Post single tweet (&le; 280 chars) or 2&ndash;4 part thread (link-free by default) | `X_REFRESH_TOKEN` (+ `X_CLIENT_ID`, `X_CLIENT_SECRET`) |
 
 ---
 
@@ -263,20 +267,25 @@ Configure these under **Settings → Secrets and variables → Actions**:
 | `LINKEDIN_REFRESH_TOKEN` | Secret | Publish | Optional — enables automatic `401` refresh retry |
 | `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` | Secret | Publish | Optional — required only when using `LINKEDIN_REFRESH_TOKEN` |
 | `LINKEDIN_PERSON_URN` | Secret | Publish | Optional — auto-resolved via `/v2/userinfo` if omitted |
-| `GEMINI_API_KEY` | Secret | Draft | Preferred LLM backend (`gemini-2.5-flash`) |
+| `GEMINI_API_KEY` | Secret | Draft | Preferred LLM backend (`gemini-2.5-flash` + `2.5-flash-lite` fallback) |
 | `OPENAI_API_KEY` | Secret | Draft | Optional alternative LLM backend (any OpenAI-compatible URL) |
 | `GMAIL_USER` | Secret | Draft | Gmail SMTP sender address |
 | `GMAIL_APP_PASSWORD` | Secret | Draft | 16-char Google App Password (never use account password) |
 | `DRAFT_RECIPIENT_EMAIL` | Secret / Var | Draft | Optional — defaults to `GMAIL_USER` |
+| `X_CLIENT_ID` / `X_CLIENT_SECRET` | Secret | X Cross-Post | X API v2 OAuth 2.0 confidential client credentials |
+| `X_REFRESH_TOKEN` | Secret | X Cross-Post | Single-use OAuth 2.0 refresh token (`offline.access` scope) |
+| `GH_SECRETS_TOKEN` | Secret | X Cross-Post | Optional fine-grained PAT (`Actions secrets: write`) to persist rotated `X_REFRESH_TOKEN` |
 | `LINKEDIN_TOKEN_ISSUED_AT` | Variable | Draft | Optional `YYYY-MM-DD` — triggers email reminder at Day 50/60 |
 | `LINKEDIN_API_VERSION` | Variable | Publish | Optional `YYYYMM` header (defaults to `202611`) |
 | `GITHUB_OWNER` | Variable | Both | Defaults to repository owner (`SchemedCoder`) |
+
+> **X API Cost Note (2026):** X API v2 is pay-per-use (`$0.015` per link-free post vs. `$0.20` with a URL). `post-x` strips URLs by default unless you pass `--include-links` or check `x_include_links: true`.
 
 ### Active Schedules
 
 | Workflow | Trigger / Schedule | Behavior |
 | :--- | :--- | :--- |
-| **[`instant-linkedin-post.yml`](.github/workflows/instant-linkedin-post.yml)** | **On-Demand** (`workflow_dispatch` only) | Immediately generates a post (optional custom `topic`, optional `publish_now: true`) + email copy |
+| **[`instant-linkedin-post.yml`](.github/workflows/instant-linkedin-post.yml)** | **On-Demand** (`workflow_dispatch` only) | Generates LinkedIn + X copy, optional `publish_now` &amp; `post_to_x`, plus email copy |
 | **[`draft-linkedin.yml`](.github/workflows/draft-linkedin.yml)** | **Wed &amp; Sat · 7:00 PM IST** (`30 13 * * 3,6` UTC) + manual | Collects signals → drafts post → commits to `drafts/` → emails for review |
 | **[`publish-linkedin.yml`](.github/workflows/publish-linkedin.yml)** | **Mon &amp; Thu · 3:00 PM IST** (`30 9 * * 1,4` UTC) + manual (`dry_run: true` default) | Publishes queued catalog entry, repo showcase, or custom approved copy |
 | **[`ci.yml`](.github/workflows/ci.yml)** | Push / PR to `main` | Runs `ruff check src tests`, offline `pytest -v`, and `validate-catalog` |

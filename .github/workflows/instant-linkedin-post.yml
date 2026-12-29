@@ -49,6 +49,16 @@ on:
           - PUBLIC
           - CONNECTIONS
           - LOGGED_IN
+      post_to_x:
+        description: "Also post short tweet / thread to X (Twitter) via API v2"
+        required: true
+        default: false
+        type: boolean
+      x_include_links:
+        description: "Allow URLs on X (warning: $0.20/tweet with links vs $0.015 without)"
+        required: true
+        default: false
+        type: boolean
       send_email:
         description: "Email the generated post to you as well"
         required: true
@@ -73,7 +83,7 @@ jobs:
       - name: Install package
         run: pip install --no-deps -e .
 
-      - name: Generate LinkedIn post immediately
+      - name: Generate LinkedIn & X post immediately
         id: generate
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -163,12 +173,55 @@ jobs:
               print(f"- **Live URL:** {data.get('post_url')}")
           PY
 
+      - name: Simultaneously publish short post / thread to X (Twitter)
+        if: inputs.post_to_x == true
+        env:
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_REFRESH_TOKEN: ${{ secrets.X_REFRESH_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
+          INPUT_INCLUDE_LINKS: ${{ inputs.x_include_links }}
+        run: |
+          if [[ -z "$X_ACCESS_TOKEN" && -z "$X_REFRESH_TOKEN" ]]; then
+            echo "Error: Add X_REFRESH_TOKEN (with X_CLIENT_ID & X_CLIENT_SECRET) in repository Secrets." >&2
+            exit 1
+          fi
+
+          X_ARGS=(
+            post-x
+            --from-draft-json /tmp/instant_draft.json
+            --write-refresh-token /tmp/x_new_refresh.txt
+          )
+          if [[ "$INPUT_INCLUDE_LINKS" == "true" ]]; then
+            X_ARGS+=(--include-links)
+          fi
+
+          X_RESULT="$(linkedin-publish "${X_ARGS[@]}")"
+          echo "$X_RESULT"
+
+          if [[ -s /tmp/x_new_refresh.txt && -n "$GH_TOKEN" ]]; then
+            gh secret set X_REFRESH_TOKEN --repo "$GITHUB_REPOSITORY" < /tmp/x_new_refresh.txt
+            echo "Updated rotated X_REFRESH_TOKEN repository secret."
+          elif [[ -s /tmp/x_new_refresh.txt ]]; then
+            echo "::warning::X rotated your refresh token. Add GH_SECRETS_TOKEN (fine-grained PAT with Actions secrets: write) to persist rotated X_REFRESH_TOKEN automatically."
+          fi
+          rm -f /tmp/x_new_refresh.txt
+
+          python3 - "$X_RESULT" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          data = json.loads(sys.argv[1])
+          print("\n## Live X (Twitter) Publish Result\n")
+          for idx, item in enumerate(data.get("results", []), start=1):
+              print(f"- **Tweet {idx}:** HTTP {item.get('status_code')} — {item.get('tweet_url')}")
+          PY
+
       - name: Commit generated draft and history
         run: |
           if [[ -n "$(git status --porcelain drafts/)" ]]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add drafts/
-            git commit -m "chore: save on-demand LinkedIn draft"
+            git commit -m "chore: save on-demand LinkedIn & X draft"
             git push
           fi

@@ -37,6 +37,21 @@ from .publisher import (
     publish_next_from_catalog,
 )
 from .signals import PILLARS, collect_market_signals
+from .x_client import (
+    DEFAULT_MAX_THREAD_PARTS,
+    XAPIError,
+    XClient,
+    XConfig,
+    normalize_x_posts,
+    split_into_x_posts,
+)
+from .x_oauth import (
+    DEFAULT_X_REDIRECT_URI,
+    DEFAULT_X_SCOPES,
+    XOAuthError,
+    build_x_authorization_url,
+    exchange_x_code_for_token,
+)
 
 
 def _parse_int_days(raw: str) -> int:
@@ -209,6 +224,54 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Preview draft JSON without saving files or sending email.",
     )
 
+    x_auth_p = sub.add_parser(
+        "x-auth-url",
+        help="Print the X (Twitter) OAuth 2.0 PKCE consent URL.",
+    )
+    x_auth_p.add_argument(
+        "--scopes",
+        nargs="+",
+        default=list(DEFAULT_X_SCOPES),
+        help="X OAuth 2.0 scopes (default: tweet.read tweet.write users.read offline.access).",
+    )
+
+    x_ex_p = sub.add_parser(
+        "x-exchange-code",
+        help="Exchange an X OAuth 2.0 authorization code for access and refresh tokens.",
+    )
+    x_ex_p.add_argument("--code", required=True, help="Authorization code from X redirect URL.")
+    x_ex_p.add_argument("--verifier", required=True, help="PKCE code_verifier from x-auth-url.")
+
+    sub.add_parser("x-whoami", help="Verify X credentials via GET /2/users/me.")
+
+    x_post_p = sub.add_parser(
+        "post-x",
+        help="Post a single tweet (<= 280 chars) or smart thread to X (Twitter) API v2.",
+    )
+    x_post_p.add_argument("--text", default=None, help="Raw text to condense or split into posts.")
+    x_post_p.add_argument(
+        "--from-draft-json",
+        default=None,
+        help="Path to JSON output from draft-market-post (uses x_posts).",
+    )
+    x_post_p.add_argument(
+        "--max-parts",
+        type=int,
+        default=DEFAULT_MAX_THREAD_PARTS,
+        help=f"Maximum tweets in an auto-split thread (default: {DEFAULT_MAX_THREAD_PARTS}).",
+    )
+    x_post_p.add_argument(
+        "--include-links",
+        action="store_true",
+        help="Keep URLs in X posts ($0.20/tweet vs $0.015 without links).",
+    )
+    x_post_p.add_argument(
+        "--write-refresh-token",
+        default=None,
+        help="Optional file path to save the rotated X_REFRESH_TOKEN without logging it.",
+    )
+    x_post_p.add_argument("--dry-run", action="store_true", help="Preview tweets without posting.")
+
     return parser
 
 
@@ -356,6 +419,108 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(serialized)
             return 0
 
+        if args.command == "x-auth-url":
+            x_cfg = XConfig.from_env()
+            if not x_cfg.client_id:
+                raise ConfigError("X_CLIENT_ID is required for x-auth-url.")
+            redirect_uri = os.environ.get("X_REDIRECT_URI", "").strip() or DEFAULT_X_REDIRECT_URI
+            url, state, verifier = build_x_authorization_url(
+                client_id=x_cfg.client_id,
+                redirect_uri=redirect_uri,
+                scopes=args.scopes,
+            )
+            print(
+                f"X Authorization URL:\n{url}\n\n"
+                f"State (verify on callback): {state}\n"
+                f"PKCE code_verifier (keep for x-exchange-code): {verifier}"
+            )
+            return 0
+
+        if args.command == "x-exchange-code":
+            x_cfg = XConfig.from_env()
+            if not x_cfg.client_id or not x_cfg.client_secret:
+                raise ConfigError("X_CLIENT_ID and X_CLIENT_SECRET are required.")
+            redirect_uri = os.environ.get("X_REDIRECT_URI", "").strip() or DEFAULT_X_REDIRECT_URI
+            bundle = exchange_x_code_for_token(
+                client_id=x_cfg.client_id,
+                client_secret=x_cfg.client_secret,
+                code=args.code,
+                code_verifier=args.verifier,
+                redirect_uri=redirect_uri,
+            )
+            print(
+                json.dumps(
+                    {
+                        "access_token": bundle.access_token,
+                        "refresh_token": bundle.refresh_token,
+                        "expires_in": bundle.expires_in,
+                        "scope": bundle.scope,
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+
+        if args.command == "x-whoami":
+            x_client = XClient(XConfig.from_env())
+            print(json.dumps(x_client.get_me(), indent=2))
+            return 0
+
+        if args.command == "post-x":
+            if bool(args.text) == bool(args.from_draft_json):
+                raise ConfigError("Provide exactly one of --text or --from-draft-json.")
+            if args.from_draft_json:
+                draft_data = json.loads(Path(args.from_draft_json).read_text(encoding="utf-8"))
+                raw_x = draft_data.get("x_posts") or []
+                candidates = raw_x if isinstance(raw_x, list) else [str(raw_x)]
+                posts = normalize_x_posts(
+                    candidates,
+                    fallback_text=str(draft_data.get("post_text") or ""),
+                    max_parts=args.max_parts,
+                    include_links=args.include_links,
+                )
+            else:
+                posts = split_into_x_posts(
+                    args.text,
+                    max_parts=args.max_parts,
+                    include_links=args.include_links,
+                )
+
+            x_cfg = XConfig.from_env()
+            old_refresh = x_cfg.refresh_token
+            x_client = XClient(x_cfg)
+            results = x_client.publish_thread(posts, dry_run=args.dry_run)
+            refresh_rotated = bool(
+                x_client.latest_refresh_token and x_client.latest_refresh_token != old_refresh
+            )
+            if args.write_refresh_token and refresh_rotated and x_client.latest_refresh_token:
+                token_path = Path(args.write_refresh_token)
+                token_path.parent.mkdir(parents=True, exist_ok=True)
+                token_path.write_text(x_client.latest_refresh_token, encoding="utf-8")
+
+            print(
+                json.dumps(
+                    {
+                        "dry_run": args.dry_run,
+                        "count": len(results),
+                        "refresh_token_rotated": refresh_rotated,
+                        "results": [
+                            {
+                                "text": r.text,
+                                "char_count": len(r.text),
+                                "status_code": r.status_code,
+                                "tweet_id": r.tweet_id,
+                                "tweet_url": r.tweet_url,
+                                "payload": r.payload,
+                            }
+                            for r in results
+                        ],
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+
         client = LinkedInClient(config)
 
         if args.command == "whoami":
@@ -455,6 +620,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         CatalogError,
         DraftError,
         MailerError,
+        XOAuthError,
+        XAPIError,
         ValueError,
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
