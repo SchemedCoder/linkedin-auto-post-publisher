@@ -1,7 +1,9 @@
 {
-  "last_pillar": "data-engineering",
+  "last_pillar": "genai-engineering",
   "used_urls": [
-    "https://duckdb.org/2026/12/23/hex-agent-infrastructure.html"
+    "https://duckdb.org/2026/12/23/hex-agent-infrastructure.html",
+    "https://huggingface.co/blog/LiquidAI/lfm3-dflash2",
+    "https://huggingface.co/blog/nvidia/from-prompt-to-action-agentic-control-of-microduck"
   ],
   "drafts": [
     {
@@ -11,6 +13,16 @@
       "file": "drafts/2026-12-26-data-engineering.md",
       "source_urls": [
         "https://duckdb.org/2026/12/23/hex-agent-infrastructure.html"
+      ]
+    },
+    {
+      "date": "2026-12-30",
+      "pillar": "genai-engineering",
+      "title": "Moving GenAI From Prompt To Edge Action",
+      "file": "drafts/2026-12-30-genai-engineering.md",
+      "source_urls": [
+        "https://huggingface.co/blog/LiquidAI/lfm3-dflash2",
+        "https://huggingface.co/blog/nvidia/from-prompt-to-action-agentic-control-of-microduck"
       ]
     }
   ]
