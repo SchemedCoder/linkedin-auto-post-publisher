@@ -1,9 +1,10 @@
 {
-  "last_pillar": "genai-engineering",
+  "last_pillar": "agentic-ai",
   "used_urls": [
     "https://duckdb.org/2026/12/23/hex-agent-infrastructure.html",
     "https://huggingface.co/blog/LiquidAI/lfm3-dflash2",
-    "https://huggingface.co/blog/nvidia/from-prompt-to-action-agentic-control-of-microduck"
+    "https://huggingface.co/blog/nvidia/from-prompt-to-action-agentic-control-of-microduck",
+    "https://simonwillison.net/2027/Jan/1/2026-in-llms/"
   ],
   "drafts": [
     {
@@ -23,6 +24,15 @@
       "source_urls": [
         "https://huggingface.co/blog/LiquidAI/lfm3-dflash2",
         "https://huggingface.co/blog/nvidia/from-prompt-to-action-agentic-control-of-microduck"
+      ]
+    },
+    {
+      "date": "2027-01-02",
+      "pillar": "agentic-ai",
+      "title": "Moving From Tools in a Loop to Production Agents",
+      "file": "drafts/2027-01-02-agentic-ai.md",
+      "source_urls": [
+        "https://simonwillison.net/2027/Jan/1/2026-in-llms/"
       ]
     }
   ]
